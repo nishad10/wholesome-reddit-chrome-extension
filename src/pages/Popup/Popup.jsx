@@ -1,47 +1,54 @@
-import React, { useContext, useEffect, useState } from 'react';
-import logo from '../../assets/img/logo.svg';
+import React, { useEffect, useState } from 'react';
 import './Popup.css';
-import { SubRedditListContext } from '../SubredditListContext';
-import { Wrapper, List } from './PopupStyled';
+import {
+  DEFAULT_SUBREDDITS,
+  loadChecked,
+  saveChecked,
+  toggleChecked,
+} from '../../lib/subreddits';
 
 const Popup = () => {
-  const [state, dispatch] = useContext(SubRedditListContext);
-  const [checked, setChecked] = useState(state.subredditListCHECKED);
-  const handleCheck = (event) => {
-    var updatedList = [...checked];
-    if (event.target.checked) {
-      updatedList = [...checked, event.target.value];
-    } else {
-      updatedList.splice(checked.indexOf(event.target.value), 1);
-    }
-    setChecked(updatedList);
-  };
+  // null until the saved list has been read from chrome.storage.sync
+  const [checked, setChecked] = useState(null);
+
   useEffect(() => {
-    dispatch({
-      type: 'SET_LIST',
-      payload: { id: Math.random() * 1000, checked },
-    });
-  }, [checked, dispatch]);
-  console.log(state);
+    loadChecked().then(setChecked);
+  }, []);
+
+  const handleCheck = (event) => {
+    const next = toggleChecked(
+      checked,
+      event.target.value,
+      event.target.checked
+    );
+    setChecked(next);
+    saveChecked(next);
+  };
+
   return (
-    <Wrapper className="App">
+    <div className="App">
       <header className="App-header">
-        <div className="title">Your CheckList:</div>
-        <List className="list-container">
-          {state.subredditListDEFAULT?.map((item, index) => (
-            <div key={index}>
-              <input
-                value={item}
-                type="checkbox"
-                checked={checked.indexOf(item) !== -1}
-                onChange={handleCheck}
-              />
-              {item}
-            </div>
-          ))}
-        </List>
+        <div className="title">Subreddits to use</div>
+        {checked && (
+          <div className="list-container">
+            {DEFAULT_SUBREDDITS.map((item) => (
+              <label key={item}>
+                <input
+                  value={item}
+                  type="checkbox"
+                  checked={checked.includes(item)}
+                  onChange={handleCheck}
+                />
+                r/{item}
+              </label>
+            ))}
+          </div>
+        )}
+        {checked && checked.length === 0 && (
+          <div className="hint">Nothing ticked, so all of them are used.</div>
+        )}
       </header>
-    </Wrapper>
+    </div>
   );
 };
 

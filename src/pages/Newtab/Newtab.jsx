@@ -1,63 +1,75 @@
-import React, { useState, useEffect, useCallback, useContext } from 'react';
-import axios from 'axios';
-import { Wrapper } from './NewtabStyled.js';
-import { SubRedditListContext } from '../SubredditListContext.jsx';
+import React, { useEffect, useState } from 'react';
+import {
+  extractImagePosts,
+  loadChecked,
+  pickRandom,
+  redditUrl,
+} from '../../lib/subreddits';
 
 const Newtab = () => {
-  const [urlList, setUrlList] = useState([]);
-  const [loaded, setLoaded] = useState(false);
-  const [tabID, setTabID] = useState(0);
-  const [state, dispatch] = useContext(SubRedditListContext);
-  console.log(state.subredditList);
-  chrome.tabs.query({ active: true, currentWindow: true }, function (tabs) {
-    setTabID(tabs[0].id);
-  });
-  const getRedditData = useCallback(async () => {
-    const redditData = await axios.get(
-      `https://www.reddit.com/r/${
-        state.subredditListCHECKED[
-          Math.floor(Math.random() * (state.subredditListCHECKED.length - 1))
-        ]
-      }/.json?count=15`
-    );
-    const items = redditData?.data?.data?.children;
-    const urlList = items
-      .map((item) => item.data.url ?? '')
-      .filter(
-        (item) =>
-          item !== '' &&
-          !item.includes('gfycat') &&
-          /\.(jpe?g|tiff?|png|webp|bmp)$/i.test(item)
-      );
-    setUrlList(urlList);
-  }, [state.subredditList]);
+  // status: loading | ready | empty | error
+  const [status, setStatus] = useState('loading');
+  const [post, setPost] = useState(null);
+  const [imageLoaded, setImageLoaded] = useState(false);
+
   useEffect(() => {
-    if (tabID !== 0) {
-      getRedditData();
-    }
-  }, [getRedditData, tabID]);
-  const rand = Math.floor(Math.random() * (urlList.length - 1));
-  return (
-    <Wrapper className="App">
-      <header className="App-header">
-        {
-          <img
-            style={
-              loaded
-                ? {
-                    width: '60vh',
-                    height: 'auto',
-                    borderRadius: '25px',
-                  }
-                : { display: 'none' }
-            }
-            alt="⊙▂⊙"
-            src={urlList[urlList.length === 1 ? 0 : rand]}
-            onLoad={() => setLoaded(true)}
-          />
+    let cancelled = false;
+
+    const load = async () => {
+      try {
+        const subreddit = pickRandom(await loadChecked());
+        const response = await fetch(redditUrl(subreddit));
+        if (!response.ok) {
+          throw new Error(`Reddit answered ${response.status}`);
         }
-      </header>
-    </Wrapper>
+        // The image is picked once here, not on every render.
+        const picked = pickRandom(extractImagePosts(await response.json()));
+        if (cancelled) return;
+        if (picked) {
+          setPost({ ...picked, subreddit });
+          setStatus('ready');
+        } else {
+          setStatus('empty');
+        }
+      } catch (error) {
+        console.error(error);
+        if (!cancelled) setStatus('error');
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return (
+    <main className="newtab">
+      {status === 'ready' && (
+        <a href={post.permalink ?? post.url} title={post.title}>
+          <img
+            className={imageLoaded ? 'picture' : 'picture picture-hidden'}
+            alt={post.title}
+            src={post.url}
+            onLoad={() => setImageLoaded(true)}
+            onError={() => setStatus('error')}
+          />
+        </a>
+      )}
+      {status === 'ready' && imageLoaded && (
+        <p className="caption">r/{post.subreddit}</p>
+      )}
+      {status === 'empty' && (
+        <p className="message">
+          No pictures in that batch. Open a new tab to try again.
+        </p>
+      )}
+      {status === 'error' && (
+        <p className="message">
+          Could not load a picture from Reddit. Open a new tab to try again.
+        </p>
+      )}
+    </main>
   );
 };
 
